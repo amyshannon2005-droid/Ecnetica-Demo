@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ecnetica — Discontinuous Green's Function & Edge Cliffs</title>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background-color: #f8fafc; color: #0f172a; overflow-x: hidden; padding-bottom: 20px; }
+  header {
+    position: sticky; top: 0; z-index: 100; background: #ffffff; padding: 14px 24px;
+    border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  h1 { font-size: 1.15rem; color: #0284c7; }
+  .controls-top { display: flex; gap: 10px; align-items: center; }
+  button.nav-btn {
+    background: #0284c7; color: white; border: none; padding: 8px 14px; font-size: 0.82rem;
+    border-radius: 6px; cursor: pointer; font-weight: 500; transition: background 0.2s;
+  }
+  button.nav-btn:hover { background: #0369a1; }
+  button.nav-btn.action { background: #e11d48; }
+  button.nav-btn.action:hover { background: #be123c; }
+  
+  .graph-wrapper { display: flex; gap: 20px; height: calc(100vh - 90px); padding: 16px; }
+  .graph-box { flex: 1; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; position: relative; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
+  
+  .side-panel {
+    width: 340px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
+    display: flex; flex-direction: column; padding: 16px; gap: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+  }
+  .stat-card { background: #f8fafc; padding: 12px; border-radius: 6px; border-left: 3px solid #0284c7; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+  .stat-card .val { font-size: 1.25rem; font-weight: bold; color: #0f172a; }
+  .stat-card .lbl { font-size: 0.75rem; color: #64748b; margin-top: 2px; }
+  
+  .terminal-box {
+    flex: 1; background: #f8fafc; padding: 12px; font-family: monospace; font-size: 0.78rem;
+    color: #166534; border: 1px solid #e2e8f0; border-radius: 6px; overflow-y: auto; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+
+  <header>
+    <h1>Ecnetica — Discontinuous Green's Function Demo</h1>
+    <div class="controls-top">
+      <button class="nav-btn action" onclick="runDfsReduction()">Prune Redundant Edges</button>
+      <button class="nav-btn" onclick="regenerateGraph()">Regenerate Network</button>
+    </div>
+  </header>
+
+  <div class="graph-wrapper">
+    <div id="network-container" class="graph-box"></div>
+    
+    <div class="side-panel">
+      <div class="stat-card">
+        <div class="val" id="stat-nodes">0</div>
+        <div class="lbl">Total Concept Nodes</div>
+      </div>
+      <div class="stat-card">
+        <div class="val" id="stat-edges">0</div>
+        <div class="lbl">Active Directed Connections</div>
+      </div>
+      <div class="stat-card" style="border-left-color: #e11d48;">
+        <div class="val" id="stat-cliffs">0</div>
+        <div class="lbl">Pruned / Edge Cliffs (Zero Conduction)</div>
+      </div>
+
+      <div class="terminal-box" id="terminal"></div>
+    </div>
+  </div>
+
+<script>
+let network = null;
+let nodesDataSet = null;
+let edgesDataSet = null;
+let redundantEdgeIds = [];
+
+// BKT Ground Truth Base Parameters
+const BKT_PARAMS = {
+  pInitDefault: 0.25,
+  pT: 0.15,
+  pS: 0.10,
+  pG: 0.20,
+  baseBeta: 0.60
+};
+
+// Map of edge transmission coefficients (conductance W_ij)
+let edgeConductanceMap = {};
+
+function generateTreeData() {
+  const nodes = [];
+  const edges = [];
+  redundantEdgeIds = [];
+  edgeConductanceMap = {};
+  let cliffCount = 0;
+
+  nodes.push({
+    id: 'root',
+    label: 'Mathematics',
+    shape: 'dot',
+    size: 24,
+    color: { background: '#0284c7', border: '#0369a1' },
+    font: { color: '#0f172a', size: 15, bold: true }
+  });
+
+  const coreConcepts = ['Algebra', 'Geometry', 'Calculus', 'Statistics', 'Trigonometry'];
+  
+  coreConcepts.forEach((name, idx) => {
+    const branchId = `branch_${idx}`;
+    nodes.push({
+      id: branchId,
+      label: name,
+      shape: 'dot',
+      size: 18,
+      color: { background: '#38bdf8', border: '#0284c7' },
+      font: { color: '#334155', size: 12 }
+    });
+
+    const isCliff = Math.random() < 0.20; // 20% chance of a domain cliff barrier
+    const conductance = isCliff ? 0.0 : BKT_PARAMS.baseBeta;
+    if (isCliff) cliffCount++;
+
+    const edgeId = `e_root_${idx}`;
+    edgeConductanceMap[edgeId] = conductance;
+
+    edges.push({
+      id: edgeId,
+      from: 'root',
+      to: branchId,
+      arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+      color: { color: isCliff ? '#e11d48' : 'rgba(2, 132, 199, 0.4)' },
+      dashes: isCliff,
+      width: isCliff ? 1 : 2
+    });
+  });
+
+  const parentPool = ['branch_0', 'branch_1', 'branch_2', 'branch_3', 'branch_4'];
+  let edgeIdCount = 0;
+
+  for (let i = 0; i < 250; i++) {
+    const parentId = parentPool[i % parentPool.length];
+    const nodeId = `node_${i}`;
+    
+    nodes.push({
+      id: nodeId,
+      shape: 'dot',
+      size: 6,
+      color: {
+        background: 'rgba(100, 116, 139, 0.6)',
+        border: 'transparent',
+        highlight: { background: '#e11d48', border: '#be123c' }
+      }
+    });
+
+    const isCliff = Math.random() < 0.15; // 15% chance of an edge cliff
+    const conductance = isCliff ? 0.0 : BKT_PARAMS.baseBeta;
+    if (isCliff) cliffCount++;
+
+    const eId = `e_${edgeIdCount++}`;
+    edgeConductanceMap[eId] = conductance;
+
+    edges.push({
+      id: eId,
+      from: parentId,
+      to: nodeId,
+      arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+      color: { color: isCliff ? '#e11d48' : 'rgba(203, 213, 225, 0.8)', highlight: '#e11d48' },
+      dashes: isCliff,
+      width: 1
+    });
+
+    if (Math.random() < 0.25) {
+      parentPool.push(nodeId);
+      if (parentPool.length > 20) parentPool.shift();
+    }
+
+    if (i > 15 && Math.random() < 0.03) {
+      const randomBranch = `branch_${Math.floor(Math.random() * 5)}`;
+      const redId = `e_red_${edgeIdCount++}`;
+      edgeConductanceMap[redId] = BKT_PARAMS.baseBeta;
+      edges.push({
+        id: redId,
+        from: randomBranch,
+        to: nodeId,
+        arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+        color: { color: 'rgba(225, 29, 72, 0.5)', highlight: '#e11d48' },
+        width: 1.5
+      });
+      redundantEdgeIds.push(redId);
+    }
+  }
+
+  return { nodes, edges, cliffCount };
+}
+
+function initNetwork() {
+  const container = document.getElementById('network-container');
+  const data = generateTreeData();
+
+  nodesDataSet = new vis.DataSet(data.nodes);
+  edgesDataSet = new vis.DataSet(data.edges);
+
+  document.getElementById('stat-nodes').innerText = nodesDataSet.length.toLocaleString();
+  document.getElementById('stat-edges').innerText = edgesDataSet.length.toLocaleString();
+  document.getElementById('stat-cliffs').innerText = data.cliffCount.toString();
+
+  const options = {
+    nodes: { borderWidth: 0 },
+    edges: {
+      smooth: {
+        type: 'cubicBezier',
+        forceDirection: 'vertical',
+        roundness: 0.5
+      }
+    },
+    layout: {
+      hierarchical: {
+        enabled: true,
+        direction: 'UD',
+        sortMethod: 'directed',
+        nodeSpacing: 80,
+        levelSeparation: 80,
+        treeSpacing: 120,
+        blockShifting: true,
+        parentCentralization: true
+      }
+    },
+    physics: {
+      enabled: false // Static once rendered
+    },
+    interaction: {
+      hover: true,
+      dragNodes: true
+    }
+  };
+
+  network = new vis.Network(container, { nodes: nodesDataSet, edges: edgesDataSet }, options);
+  logToTerminal('Initialized tree network with static node positions.');
+  logToTerminal(`Applied Edge Cliffs: ${data.cliffCount} edges initialized with 0 conduction.`);
+}
+
+function regenerateGraph() {
+  logToTerminal('Regenerating graph structure...');
+  
+  // Temporarily enable physics simulation to compute animated tree formation
+  network.setOptions({
+    physics: {
+      enabled: true,
+      hierarchicalRepulsion: {
+        centralGravity: 0.0,
+        springLength: 60,
+        springConstant: 0.01,
+        nodeDistance: 30,
+        damping: 0.09
+      },
+      solver: 'hierarchicalRepulsion',
+      stabilization: { enabled: false }
+    }
+  });
+
+  const data = generateTreeData();
+  nodesDataSet.clear();
+  nodesDataSet.add(data.nodes);
+  edgesDataSet.clear();
+  edgesDataSet.add(data.edges);
+
+  document.getElementById('stat-nodes').innerText = nodesDataSet.length.toLocaleString();
+  document.getElementById('stat-edges').innerText = edgesDataSet.length.toLocaleString();
+  document.getElementById('stat-cliffs').innerText = data.cliffCount.toString();
+
+  // Lock nodes in place after 1 second of animation
+  setTimeout(() => {
+    network.setOptions({ physics: { enabled: false } });
+    logToTerminal('New directed tree formed and locked into static view.');
+  }, 1000);
+}
+
+function runDfsReduction() {
+  if (redundantEdgeIds.length === 0) {
+    logToTerminal('No redundant edges to prune.');
+    return;
+  }
+  edgesDataSet.remove(redundantEdgeIds);
+  logToTerminal(`Pruned ${redundantEdgeIds.length} redundant multi-path edges.`);
+  document.getElementById('stat-edges').innerText = edgesDataSet.length.toLocaleString();
+  redundantEdgeIds = [];
+}
+
+function logToTerminal(msg) {
+  const term = document.getElementById('terminal');
+  term.innerText += `> ${msg}\n`;
+  term.scrollTop = term.scrollHeight;
+}
+
+window.onload = () => {
+  initNetwork();
+};
+</script>
+</body>
+</html>

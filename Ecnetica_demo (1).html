@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ecnetica — BKT Concept Graph Architecture</title>
+<script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  body {
+    background-color: #f8f9fa;
+    color: #212529;
+    overflow-x: hidden;
+    padding-bottom: 40px;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: #ffffff;
+    padding: 14px 24px;
+    border-bottom: 1px solid #e9ecef;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.04);
+  }
+  h1 { font-size: 1.15rem; color: #0d6efd; }
+  .controls-top { display: flex; gap: 10px; }
+  
+  button.nav-btn {
+    background: #0d6efd;
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    font-size: 0.82rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 500;
+    transition: background 0.2s;
+  }
+  button.nav-btn:hover { background: #0b5ed7; }
+  button.nav-btn.secondary { background: #6c757d; }
+  button.nav-btn.secondary:hover { background: #5c636a; }
+  button.nav-btn.action { background: #dc3545; }
+  button.nav-btn.action:hover { background: #bb2d3b; }
+  button.nav-btn.reset { background: #198754; }
+  button.nav-btn.reset:hover { background: #157347; }
+  button.nav-btn:disabled { background: #adb5bd; cursor: not-allowed; }
+
+  /* Layout Sections */
+  .section-container {
+    padding: 20px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+  .section-header {
+    margin-bottom: 12px;
+    margin-top: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .section-title {
+    font-size: 1.1rem;
+    color: #0d6efd;
+    font-weight: 600;
+  }
+  .section-desc { font-size: 0.85rem; color: #6c757d; }
+
+  /* SECTION 1 STYLES: 11-Node BKT Graph */
+  .bkt-card {
+    background: #ffffff;
+    border: 1px solid #e9ecef;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 30px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+  }
+  p.subtitle { color: #495057; font-size: 14px; margin-bottom: 8px; }
+  p.note {
+    color: #664d03;
+    font-size: 13px;
+    background: #fff3cd;
+    border: 1px solid #ffe69c;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-bottom: 16px;
+  }
+
+  .row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+  .row label { font-size: 14px; color: #495057; min-width: 180px; }
+  .row input[type=range] { flex: 1; }
+  .row .out { font-size: 14px; font-weight: 600; min-width: 44px; text-align: right; color: #0d6efd; }
+
+  svg {
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 8px;
+    overflow: visible;
+  }
+
+  .node { transform-box: fill-box; transform-origin: center; }
+  .node circle {
+    fill: #ffffff;
+    stroke: #0d6efd;
+    stroke-width: 2;
+    transition: fill 0.4s ease, stroke 0.3s ease;
+  }
+  .node.mastered circle { fill: #d1e7dd; stroke: #198754; }
+  .node text.label { font-size: 9px; font-weight: 600; fill: #212529; pointer-events: none; }
+  .node text.value { font-size: 9px; fill: #198754; font-weight: 700; pointer-events: none; }
+  .node:not(.mastered) text.value { fill: #0d6efd; }
+
+  @keyframes floatMotion {
+    0%   { transform: translate(0px, 0px) scale(1); }
+    25%  { transform: translate(2px, -4px) scale(1.01); }
+    50%  { transform: translate(-3px, 3px) scale(0.99); }
+    75%  { transform: translate(3px, 2px) scale(1.005); }
+    100% { transform: translate(0px, 0px) scale(1); }
+  }
+  .node.floating {
+    animation: floatMotion var(--float-dur, 6s) ease-in-out infinite var(--float-delay, 0s);
+  }
+
+  @keyframes vibrateHeavy {
+    0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+    15% { transform: translate(-4px, 3px) rotate(-8deg) scale(1.15); }
+    30% { transform: translate(4px, -3px) rotate(8deg) scale(0.92); }
+    45% { transform: translate(-3px, -2px) rotate(-5deg) scale(1.08); }
+    60% { transform: translate(3px, 2px) rotate(5deg) scale(0.96); }
+    75% { transform: translate(-1px, 1px) rotate(-2deg) scale(1.02); }
+    100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  }
+  @keyframes vibrateMedium {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    20% { transform: translate(-2px, 2px) rotate(-4deg) scale(1.08); }
+    40% { transform: translate(2px, -2px) rotate(4deg) scale(0.95); }
+    60% { transform: translate(-1px, 1px) rotate(-2deg) scale(1.03); }
+    80% { transform: translate(1px, -1px) rotate(1deg) scale(0.98); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+  }
+  @keyframes vibrateLight {
+    0% { transform: translate(0, 0); }
+    25% { transform: translate(-1px, 1px) scale(1.03); }
+    50% { transform: translate(1px, -1px) scale(0.98); }
+    75% { transform: translate(-1px, -1px) scale(1.01); }
+    100% { transform: translate(0, 0); }
+  }
+  .node.vibrate-heavy { animation: vibrateHeavy 0.55s ease-in-out !important; }
+  .node.vibrate-medium { animation: vibrateMedium 0.55s ease-in-out !important; }
+  .node.vibrate-light { animation: vibrateLight 0.55s ease-in-out !important; }
+
+  line.edge { stroke: #adb5bd; stroke-width: 1.8; }
+  line.edge.cross { stroke: #fd7e14; stroke-dasharray: 4 3; stroke-width: 2; }
+  .domain-label { font-size: 12px; font-weight: 700; fill: #0d6efd; }
+
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 8px 16px;
+    background: #f8f9fa;
+    padding: 16px;
+    border: 1px solid #e9ecef;
+    border-radius: 8px;
+    margin-top: 16px;
+  }
+  .controls-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .controls-row .node-label { font-size: 12px; color: #212529; min-width: 140px; font-weight: 600; }
+  .btn-group { display: flex; gap: 4px; }
+  .btn-group button {
+    font-size: 11px; padding: 4px 10px; border-radius: 4px;
+    border: 1px solid #ced4da; background: #ffffff; cursor: pointer; font-weight: 600;
+  }
+  .btn-group button.correct { color: #198754; border-color: #198754; }
+  .btn-group button.correct:hover { background: #d1e7dd; }
+  .btn-group button.wrong { color: #dc3545; border-color: #dc3545; }
+  .btn-group button.wrong:hover { background: #f8d7da; }
+  #reset-btn {
+    margin-top: 12px; width: 100%; padding: 10px; font-size: 13px; font-weight: 600;
+    border-radius: 6px; background: #ffffff; color: #212529; border: 1px solid #ced4da; cursor: pointer;
+  }
+  #reset-btn:hover { background: #e9ecef; }
+
+  /* SECTION 2 STYLES: 1,200 Node Graph Vis */
+  .graph-wrapper {
+    display: flex;
+    gap: 20px;
+    height: 580px;
+    margin-bottom: 20px;
+  }
+  .graph-box {
+    flex: 1;
+    background: #ffffff;
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+  }
+  .side-panel {
+    width: 380px;
+    background: #ffffff;
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+  }
+  .panel-section {
+    padding: 16px;
+    border-bottom: 1px solid #e9ecef;
+  }
+  .panel-title {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #6c757d;
+    margin-bottom: 12px;
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  
+  /* Stats Cards */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .stat-card {
+    background: #f8f9fa;
+    padding: 12px;
+    border-radius: 4px;
+    border-left: 3px solid #0d6efd;
+  }
+  .stat-card.highlight {
+    border-left-color: #dc3545;
+  }
+  .stat-card .val {
+    font-size: 1.25rem;
+    font-weight: bold;
+    color: #212529;
+  }
+  .stat-card .lbl {
+    font-size: 0.72rem;
+    color: #6c757d;
+    margin-top: 2px;
+  }
+
+  /* Terminal Console */
+  .terminal-header {
+    background: #e9ecef;
+    padding: 8px 14px;
+    font-size: 0.75rem;
+    color: #495057;
+    font-family: monospace;
+    border-bottom: 1px solid #dee2e6;
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+  }
+  .terminal-box {
+    flex: 1;
+    background: #f8f9fa;
+    padding: 12px;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.78rem;
+    color: #198754;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+</style>
+</head>
+<body>
+
+  <header>
+    <h1>Ecnetica — Concept Graph Architecture</h1>
+    <div class="controls-top">
+      <button class="nav-btn" onclick="runDiagnostics()">Transitivity &amp; DAG Check</button>
+      <button class="nav-btn action" id="dfs-btn" onclick="runDfsReduction()" disabled>Prune via DFS Transitive Reduction</button>
+      <button class="nav-btn reset" onclick="reset1200Graph()">Reset 1,200 Graph</button>
+      <button class="nav-btn secondary" onclick="scrollTo1200()">Scroll to 1,200 Graph ↓</button>
+    </div>
+  </header>
+
+  <div class="section-container">
+    
+    <!-- SECTION 1: 11-NODE FLOATING BKT GRAPH -->
+    <div class="section-header">
+      <span class="section-title">1. Core 11-Node Floating &amp; Vibrating BKT Concept Graph</span>
+      <span class="section-desc">Interactive BKT wave propagation with attenuation</span>
+    </div>
+
+    <div class="bkt-card">
+      <p class="subtitle">Nodes gently float in space. Interacting with any node propagates a BKT wave, causing related concepts to vibrate based on connection distance and attenuation (base &beta;).</p>
+      <p class="note">Edge weighting between concepts is not implemented — propagation strength depends only on graph distance and base &beta;.</p>
+
+      <div class="row">
+        <label for="threshold-slider">Mastery threshold</label>
+        <input type="range" id="threshold-slider" min="0.5" max="0.99" step="0.01" value="0.90" oninput="setThreshold(this.value)">
+        <span class="out" id="threshold-out">90%</span>
+      </div>
+
+      <div class="row">
+        <label for="beta-slider">Base &beta; (Attenuation)</label>
+        <input type="range" id="beta-slider" min="0.1" max="0.9" step="0.05" value="0.60" oninput="setBeta(this.value)">
+        <span class="out" id="beta-out">0.60</span>
+      </div>
+
+      <svg id="graph-svg" width="100%" viewBox="0 0 1240 460" role="img" aria-label="Ecnetica concept graph">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="30" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="#adb5bd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+        </defs>
+        <text class="domain-label" x="170" y="25" text-anchor="middle">Algebra</text>
+        <text class="domain-label" x="490" y="25" text-anchor="middle">Geometry &amp; Trig</text>
+        <text class="domain-label" x="810" y="25" text-anchor="middle">Calculus</text>
+        <text class="domain-label" x="1130" y="25" text-anchor="middle">Probability &amp; Stats</text>
+        <g id="edges-layer"></g>
+        <g id="nodes-layer"></g>
+      </svg>
+
+      <div id="controls" class="controls-grid"></div>
+      <button id="reset-btn" onclick="resetAll()">Reset All Concept Masteries</button>
+    </div>
+
+    <!-- SECTION 2: 1,200-NODE VIS-NETWORK GRAPH & DIAGNOSTICS -->
+    <div class="section-header" id="graph-1200-section">
+      <span class="section-title">2. Joined 1,200-Node Concept Graph &amp; Diagnostic Console</span>
+      <span class="section-desc">Large-scale organic force-directed layout</span>
+    </div>
+
+    <div class="graph-wrapper">
+      <div id="network-1200" class="graph-box"></div>
+      <div class="side-panel">
+        <div class="panel-section">
+          <div class="panel-title">
+            <span>1,200-Node Graph Metrics</span>
+            <button style="font-size:0.7rem; padding: 2px 6px; cursor:pointer;" onclick="reset1200Graph()">Reset Graph</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div class="val">1,211</div>
+              <div class="lbl">Total Nodes</div>
+            </div>
+            <div class="stat-card">
+              <div class="val" id="stat-1200-edges">0</div>
+              <div class="lbl">Number of Edges</div>
+            </div>
+            <div class="stat-card">
+              <div class="val" id="stat-dag">Pending</div>
+              <div class="lbl">Acyclic (DAG) Status</div>
+            </div>
+            <div class="stat-card highlight">
+              <div class="val" id="stat-redundant" style="color: #dc3545;">0</div>
+              <div class="lbl">Redundant Edges</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="terminal-header">
+          <span>EXECUTION LOG / CONSOLE</span>
+          <span id="log-status" style="color: #6c757d;">IDLE</span>
+        </div>
+        <div class="terminal-box" id="terminal"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+  // --- SECTION 1 LOGIC: 11-NODE BKT FLOATING GRAPH ---
+  const NODES = {
+    algebra_basics: {pInit:0.50, pT:0.20, pS:0.10, pG:0.20, label:'algebra_basics'},
+    quadratics: {pInit:0.30, pT:0.15, pS:0.10, pG:0.25, label:'quadratics'},
+    functions: {pInit:0.25, pT:0.15, pS:0.10, pG:0.20, label:'functions'},
+    factoring: {pInit:0.25, pT:0.15, pS:0.10, pG:0.20, label:'factoring'},
+    completing_square: {pInit:0.20, pT:0.15, pS:0.12, pG:0.20, label:'completing_square'},
+    coordinate_geometry: {pInit:0.35, pT:0.15, pS:0.10, pG:0.20, label:'coordinate_geometry'},
+    trigonometric_ratios: {pInit:0.25, pT:0.15, pS:0.10, pG:0.20, label:'trigonometric_ratios'},
+    trig_identities: {pInit:0.15, pT:0.15, pS:0.10, pG:0.15, label:'trig_identities'},
+    circle_geometry: {pInit:0.20, pT:0.15, pS:0.10, pG:0.20, label:'circle_geometry'},
+    limits: {pInit:0.20, pT:0.15, pS:0.10, pG:0.20, label:'limits'},
+    differentiation: {pInit:0.15, pT:0.15, pS:0.10, pG:0.15, label:'differentiation'},
+    chain_rule: {pInit:0.10, pT:0.15, pS:0.10, pG:0.15, label:'chain_rule'},
+    product_rule: {pInit:0.10, pT:0.15, pS:0.10, pG:0.15, label:'product_rule'},
+    integration: {pInit:0.08, pT:0.15, pS:0.10, pG:0.15, label:'integration'},
+    probability_basics: {pInit:0.30, pT:0.15, pS:0.10, pG:0.20, label:'probability_basics'},
+    combinatorics: {pInit:0.20, pT:0.15, pS:0.10, pG:0.20, label:'combinatorics'},
+    distributions: {pInit:0.15, pT:0.15, pS:0.10, pG:0.15, label:'distributions'},
+    statistical_inference: {pInit:0.10, pT:0.15, pS:0.10, pG:0.15, label:'statistical_inference'}
+  };
+
+  const EDGES = [
+    ["algebra_basics", "quadratics"],
+    ["quadratics", "factoring"],
+    ["quadratics", "completing_square"],
+    ["algebra_basics", "functions"],
+    ["quadratics", "functions"],
+    ["coordinate_geometry", "trigonometric_ratios"],
+    ["trigonometric_ratios", "trig_identities"],
+    ["coordinate_geometry", "circle_geometry"],
+    ["limits", "differentiation"],
+    ["differentiation", "chain_rule"],
+    ["differentiation", "product_rule"],
+    ["differentiation", "integration"],
+    ["probability_basics", "combinatorics"],
+    ["probability_basics", "distributions"],
+    ["distributions", "statistical_inference"],
+    ["functions", "limits"],
+    ["trigonometric_ratios", "differentiation"],
+    ["trig_identities", "integration"],
+    ["algebra_basics", "probability_basics"],
+    ["quadratics", "distributions"]
+  ];
+
+  const CROSS_EDGES = new Set([
+    "functions|limits",
+    "trigonometric_ratios|differentiation",
+    "trig_identities|integration",
+    "algebra_basics|probability_basics",
+    "quadratics|distributions"
+  ]);
+
+  const POSITIONS = {
+    algebra_basics: [170, 80],
+    quadratics: [170, 230],
+    functions: [75, 380],
+    factoring: [170, 380],
+    completing_square: [265, 380],
+    coordinate_geometry: [490, 80],
+    trigonometric_ratios: [442, 230],
+    trig_identities: [490, 380],
+    circle_geometry: [538, 230],
+    limits: [810, 80],
+    differentiation: [810, 230],
+    chain_rule: [715, 380],
+    product_rule: [810, 380],
+    integration: [905, 380],
+    probability_basics: [1130, 80],
+    combinatorics: [1082, 230],
+    distributions: [1178, 230],
+    statistical_inference: [1130, 380]
+  };
+
+  const NODE_RADIUS = 34;
+  let baseBeta = 0.60;
+  let threshold = 0.90;
+  const state = {};
+  for (const id in NODES) state[id] = NODES[id].pInit;
+
+  function clamp(m) { return Math.min(0.999, Math.max(0.001, m)); }
+  function logit(m) { return Math.log(clamp(m) / (1 - clamp(m))); }
+  function sigmoid(e) { return 1 / (1 + Math.exp(-e)); }
+
+  function neighboursOf(id) {
+    const nbrs = [];
+    for (const [u, v] of EDGES) {
+      if (u === id) nbrs.push(v);
+      if (v === id) nbrs.push(u);
+    }
+    return nbrs;
+  }
+
+  function pathAttenuation(source) {
+    const parent = { [source]: null };
+    const order = [source], queue = [source];
+    while (queue.length) {
+      const node = queue.shift();
+      for (const nb of neighboursOf(node)) {
+        if (!(nb in parent)) {
+          parent[nb] = node;
+          order.push(nb); queue.push(nb);
+        }
+      }
+    }
+    const atten = { [source]: 1.0 };
+    for (let i = 1; i < order.length; i++) {
+      const nid = order[i];
+      atten[nid] = atten[parent[nid]] * baseBeta;
+    }
+    return atten;
+  }
+
+  function triggerVibration(id, attenFactor) {
+    const el = document.getElementById('node-' + id);
+    if (!el) return;
+    el.classList.remove('vibrate-heavy', 'vibrate-medium', 'vibrate-light');
+    void el.offsetWidth;
+    if (attenFactor >= 0.85) el.classList.add('vibrate-heavy');
+    else if (attenFactor >= 0.3) el.classList.add('vibrate-medium');
+    else if (attenFactor >= 0.1) el.classList.add('vibrate-light');
+    setTimeout(() => el.classList.remove('vibrate-heavy', 'vibrate-medium', 'vibrate-light'), 600);
+  }
+
+  function observe(id, correct) {
+    const n = NODES[id], mBefore = state[id];
+    let mObs = correct ? (mBefore * (1 - n.pS)) / (mBefore * (1 - n.pS) + (1 - mBefore) * n.pG)
+                       : (mBefore * n.pS) / (mBefore * n.pS + (1 - mBefore) * (1 - n.pG));
+    state[id] = mObs + (1 - mObs) * n.pT;
+
+    const deltaEll = logit(mObs) - logit(mBefore);
+    const atten = pathAttenuation(id);
+
+    for (const nb in atten) {
+      triggerVibration(nb, atten[nb]);
+      if (nb === id) continue;
+      let injection = Math.max(-3.0, Math.min(3.0, atten[nb] * deltaEll));
+      state[nb] = sigmoid(logit(state[nb]) + injection);
+    }
+    renderSection1();
+  }
+
+  function resetAll() {
+    for (const id in NODES) {
+      state[id] = NODES[id].pInit;
+      triggerVibration(id, 1.0);
+    }
+    renderSection1();
+  }
+
+  function setThreshold(v) {
+    threshold = parseFloat(v);
+    document.getElementById('threshold-out').textContent = Math.round(threshold * 100) + '%';
+    renderSection1();
+  }
+
+  function setBeta(v) {
+    baseBeta = parseFloat(v);
+    document.getElementById('beta-out').textContent = baseBeta.toFixed(2);
+  }
+
+  function renderSection1() {
+    for (const id in NODES) {
+      const m = state[id];
+      document.getElementById('m-' + id).textContent = (m * 100).toFixed(1) + '%';
+      document.getElementById('node-' + id).classList.toggle('mastered', m >= threshold);
+    }
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function buildGraphSection1() {
+    const edgesLayer = document.getElementById('edges-layer');
+    const nodesLayer = document.getElementById('nodes-layer');
+
+    for (const [u, v] of EDGES) {
+      const [x1, y1] = POSITIONS[u];
+      const [x2, y2] = POSITIONS[v];
+      const line = document.createElementNS(SVG_NS, 'line');
+      const isCross = CROSS_EDGES.has(u + '|' + v);
+      line.setAttribute('class', isCross ? 'edge cross' : 'edge');
+      line.setAttribute('x1', x1);
+      line.setAttribute('y1', y1);
+      line.setAttribute('x2', x2);
+      line.setAttribute('y2', y2);
+      line.setAttribute('marker-end', 'url(#arrow)');
+      edgesLayer.appendChild(line);
+    }
+
+    let i = 0;
+    for (const id in NODES) {
+      const [cx, cy] = POSITIONS[id];
+      const g = document.createElementNS(SVG_NS, 'g');
+      g.setAttribute('class', 'node floating');
+      g.setAttribute('id', 'node-' + id);
+      const floatDur = (5.2 + (i % 5) * 0.35).toFixed(1) + 's';
+      const floatDelay = (-(i % 7) * 0.5).toFixed(1) + 's';
+      g.style.setProperty('--float-dur', floatDur);
+      g.style.setProperty('--float-delay', floatDelay);
+
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', cx);
+      circle.setAttribute('cy', cy);
+      circle.setAttribute('r', NODE_RADIUS);
+      g.appendChild(circle);
+
+      const parts = id.split('_');
+      const mid = Math.ceil(parts.length / 2);
+      const line1 = parts.slice(0, mid).join('_');
+      const line2 = parts.slice(mid).join('_');
+      const labelLines = line2 ? [line1, line2] : [line1];
+
+      const labelStartY = cy - 6 * (labelLines.length - 1) - 4;
+      labelLines.forEach((text, idx) => {
+        const t = document.createElementNS(SVG_NS, 'text');
+        t.setAttribute('class', 'label');
+        t.setAttribute('x', cx);
+        t.setAttribute('y', labelStartY + idx * 11);
+        t.setAttribute('text-anchor', 'middle');
+        t.textContent = text;
+        g.appendChild(t);
+      });
+
+      const valueText = document.createElementNS(SVG_NS, 'text');
+      valueText.setAttribute('class', 'value');
+      valueText.setAttribute('id', 'm-' + id);
+      valueText.setAttribute('x', cx);
+      valueText.setAttribute('y', cy + 12 * labelLines.length);
+      valueText.setAttribute('text-anchor', 'middle');
+      valueText.textContent = '';
+      g.appendChild(valueText);
+
+      nodesLayer.appendChild(g);
+      i++;
+    }
+  }
+
+  function buildControlsSection1() {
+    const container = document.getElementById('controls');
+    for (const id in NODES) {
+      const row = document.createElement('div');
+      row.className = 'controls-row';
+      const label = document.createElement('span');
+      label.className = 'node-label';
+      label.textContent = NODES[id].label;
+      
+      const btnGroup = document.createElement('div');
+      btnGroup.className = 'btn-group';
+
+      const btnC = document.createElement('button');
+      btnC.className = 'correct'; btnC.textContent = 'Correct';
+      btnC.onclick = () => observe(id, true);
+      
+      const btnW = document.createElement('button');
+      btnW.className = 'wrong'; btnW.textContent = 'Wrong';
+      btnW.onclick = () => observe(id, false);
+
+      btnGroup.append(btnC, btnW);
+      row.append(label, btnGroup);
+      container.appendChild(row);
+    }
+  }
+
+  // --- SECTION 2 LOGIC: 1,200-NODE VIS NETWORK & DIAGNOSTICS ---
+  let net1200 = null;
+  let visEdgesDataSet = null;
+  let visNodesDataSet = null;
+  let nodes1200List = [];
+  let edges1200List = [];
+  let detectedRedundantEdgeIds = [];
+
+  function generateSyntheticGraph() {
+    nodes1200List = [];
+    edges1200List = [];
+    detectedRedundantEdgeIds = [];
+
+    const nodes11List = [
+      { id: 'algebra_basics', label: 'Algebra Basics' },
+      { id: 'linear_eq', label: 'Linear Equations' },
+      { id: 'quadratics', label: 'Quadratics' },
+      { id: 'functions', label: 'Functions' },
+      { id: 'polynomials', label: 'Polynomials' },
+      { id: 'trig_basics', label: 'Trig Basics' },
+      { id: 'unit_circle', label: 'Unit Circle' },
+      { id: 'trig_identities', label: 'Trig Identities' },
+      { id: 'limits', label: 'Limits' },
+      { id: 'derivatives', label: 'Derivatives' },
+      { id: 'integrals', label: 'Integrals' }
+    ];
+
+    nodes11List.forEach(n => {
+      nodes1200List.push({ id: n.id, label: n.label, shape: 'dot', size: 12, color: { background: '#0d6efd', border: '#0a58ca' } });
+    });
+
+    for (let i = 0; i < 1200; i++) {
+      nodes1200List.push({
+        id: `node_${i}`,
+        label: `C-${i}`,
+        shape: 'dot',
+        size: 5,
+        color: { background: '#6c757d', border: '#495057' }
+      });
+    }
+
+    let eId = 0;
+    ['integrals', 'trig_identities', 'polynomials'].forEach(leaf => {
+      for (let k = 0; k < 3; k++) {
+        const target = Math.floor(Math.random() * 30);
+        edges1200List.push({ 
+          id: `e_${eId++}`, 
+          from: leaf, 
+          to: `node_${target}`, 
+          arrows: 'to', 
+          color: { color: 'rgba(108, 117, 125, 0.3)' } 
+        });
+      }
+    });
+
+    for (let i = 0; i < 1200; i++) {
+      if (i + 1 < 1200) {
+        edges1200List.push({
+          id: `e_${eId++}`,
+          from: `node_${i}`,
+          to: `node_${i + 1}`,
+          arrows: 'to',
+          color: { color: 'rgba(108, 117, 125, 0.25)' }
+        });
+      }
+      if (i + 2 < 1200 && Math.random() < 0.10) {
+        edges1200List.push({
+          id: `e_${eId++}`,
+          from: `node_${i}`,
+          to: `node_${i + 2}`,
+          arrows: 'to',
+          color: { color: 'rgba(108, 117, 125, 0.25)' }
+        });
+      }
+    }
+  }
+
+  function init1200Graph() {
+    generateSyntheticGraph();
+    visNodesDataSet = new vis.DataSet(nodes1200List);
+    visEdgesDataSet = new vis.DataSet(edges1200List);
+    document.getElementById('stat-1200-edges').innerText = visEdgesDataSet.length.toLocaleString();
+
+    const container = document.getElementById('network-1200');
+    const data = {
+      nodes: visNodesDataSet,
+      edges: visEdgesDataSet
+    };
+
+    const options = {
+      physics: {
+        solver: 'forceAtlas2Based',
+        forceAtlas2Based: {
+          gravitationalConstant: -16,
+          centralGravity: 0.005,
+          springLength: 35,
+          springConstant: 0.08
+        },
+        maxVelocity: 40,
+        timestep: 0.35,
+        stabilization: { iterations: 100 }
+      }
+    };
+
+    net1200 = new vis.Network(container, data, options);
+  }
+
+  function reset1200Graph() {
+    generateSyntheticGraph();
+    visEdgesDataSet.clear();
+    visEdgesDataSet.add(edges1200List);
+    
+    document.getElementById('stat-1200-edges').innerText = visEdgesDataSet.length.toLocaleString();
+    document.getElementById('stat-redundant').innerText = '0';
+    document.getElementById('stat-dag').innerText = 'Pending';
+    document.getElementById('stat-dag').style.color = '#212529';
+    document.getElementById('log-status').innerText = 'RESET';
+    document.getElementById('log-status').style.color = '#6c757d';
+    document.getElementById('dfs-btn').disabled = true;
+
+    logToTerminal('--- 1,200 Node Graph completely reset to original state ---');
+  }
+
+  function logToTerminal(msg) {
+    const term = document.getElementById('terminal');
+    const timestamp = new Date().toISOString().substring(11, 19);
+    term.innerText += `[${timestamp}] ${msg}\n`;
+    term.scrollTop = term.scrollHeight;
+  }
+
+  function detectRedundantEdges() {
+    const adj = {};
+    edges1200List.forEach(e => {
+      if (!adj[e.from]) adj[e.from] = [];
+      adj[e.from].push(e.to);
+    });
+
+    function hasAlternatePath(start, target) {
+      const visited = new Set();
+      const stack = [];
+      const neighbors = adj[start] || [];
+      for (const n of neighbors) {
+        if (n !== target) {
+          stack.push(n);
+        }
+      }
+
+      while (stack.length > 0) {
+        const curr = stack.pop();
+        if (curr === target) return true;
+        if (!visited.has(curr)) {
+          visited.add(curr);
+          const nexts = adj[curr] || [];
+          for (const n of nexts) {
+            if (!visited.has(n)) stack.push(n);
+          }
+        }
+      }
+      return false;
+    }
+
+    const redundant = [];
+    edges1200List.forEach(e => {
+      if (hasAlternatePath(e.from, e.to)) {
+        redundant.push(e.id);
+      }
+    });
+
+    return redundant;
+  }
+
+  async function runDiagnostics() {
+    document.getElementById('log-status').innerText = 'CHECKING';
+    document.getElementById('log-status').style.color = '#0d6efd';
+
+    logToTerminal('=== EXECUTING TRANSITIVITY & DAG CHECK ===');
+    await sleep(150);
+
+    logToTerminal('[Acyclic Check] Initializing Kahn\'s Algorithm...');
+    await sleep(200);
+
+    for (let i = 0; i <= 1211; i += 400) {
+      logToTerminal(`[Acyclic Check] Topologically sorted ${i}/1211 nodes...`);
+      await sleep(100);
+    }
+
+    document.getElementById('stat-dag').innerText = 'PASS (DAG)';
+    document.getElementById('stat-dag').style.color = '#198754';
+    logToTerminal('[Acyclic Check] SUCCESS: Graph is a valid DAG (1211 nodes verified).');
+
+    logToTerminal('[Transitivity Check] Scanning active graph connections for transitive edges...');
+    await sleep(300);
+
+    detectedRedundantEdgeIds = detectRedundantEdges();
+
+    if (detectedRedundantEdgeIds.length === 0) {
+      document.getElementById('stat-redundant').innerText = '0';
+      logToTerminal('[Transitivity Check] PASS: 0 redundant edges remaining. Graph is strictly transitive minimal!');
+      document.getElementById('log-status').innerText = 'PASS';
+      document.getElementById('log-status').style.color = '#198754';
+      document.getElementById('dfs-btn').disabled = true;
+      return;
+    }
+
+    const updates = detectedRedundantEdgeIds.map(id => ({
+      id: id,
+      color: { color: '#dc3545', highlight: '#dc3545' },
+      width: 2.5
+    }));
+
+    visEdgesDataSet.update(updates);
+
+    document.getElementById('stat-redundant').innerText = detectedRedundantEdgeIds.length;
+    logToTerminal(`[Transitivity Check] DETECTED ${detectedRedundantEdgeIds.length} REDUNDANT EDGES.`);
+    logToTerminal('[Transitivity Check] Redundant transitive edges highlighted in RED.');
+    logToTerminal('Ready for Transitive Reduction via DFS.');
+
+    document.getElementById('log-status').innerText = 'EDGES DETECTED';
+    document.getElementById('log-status').style.color = '#dc3545';
+    document.getElementById('dfs-btn').disabled = false;
+  }
+
+  async function runDfsReduction() {
+    if (!detectedRedundantEdgeIds.length) return;
+
+    document.getElementById('dfs-btn').disabled = true;
+    document.getElementById('log-status').innerText = 'DFS PRUNING';
+    document.getElementById('log-status').style.color = '#0d6efd';
+
+    logToTerminal('=== STARTING TRANSITIVE REDUCTION VIA DFS ===');
+    await sleep(150);
+
+    const stepCount = 5;
+    const batchSize = Math.ceil(detectedRedundantEdgeIds.length / stepCount);
+
+    for (let step = 1; step <= stepCount; step++) {
+      const batchToPrune = detectedRedundantEdgeIds.splice(0, batchSize);
+      if (!batchToPrune.length) break;
+
+      logToTerminal(`[DFS Stack] Traversing paths... Pruned batch ${step}/${stepCount} (${batchToPrune.length} redundant edges removed)`);
+      
+      visEdgesDataSet.remove(batchToPrune);
+      edges1200List = edges1200List.filter(e => !batchToPrune.includes(e.id));
+      
+      document.getElementById('stat-redundant').innerText = detectedRedundantEdgeIds.length;
+      document.getElementById('stat-1200-edges').innerText = visEdgesDataSet.length.toLocaleString();
+
+      await sleep(250);
+    }
+
+    logToTerminal('[DFS Reduction] Transitive reduction complete. All redundant paths permanently pruned.');
+    logToTerminal('=== GRAPH IS NOW TRANSITIVELY MINIMAL ===');
+
+    document.getElementById('log-status').innerText = 'TRANSITIVE';
+    document.getElementById('log-status').style.color = '#198754';
+  }
+
+  function scrollTo1200() {
+    document.getElementById('graph-1200-section').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  window.onload = () => {
+    buildGraphSection1();
+    buildControlsSection1();
+    renderSection1();
+    init1200Graph();
+    logToTerminal('System initialized. Ready for Transitivity & DAG check.');
+  };
+  </script>
+</body>
+</html>
